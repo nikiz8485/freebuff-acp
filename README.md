@@ -120,6 +120,7 @@ prompt in the same session, and `session/cancel` (stop reason `cancelled`).
 | [freebuff-clean](https://github.com/nikiz8485/freebuff-clean) | Keeps terminal queries out of the shell prompt |
 | **freebuff-acp** (this one) | Agent Client Protocol server for Freebuff |
 | [freebuff-herdr](https://github.com/nikiz8485/freebuff-herdr) | Herdr state and session reporting for Freebuff |
+| [freebuff-sandbox](https://github.com/nikiz8485/freebuff-sandbox) | Isolated project copy for risky Freebuff experiments |
 
 ## License
 
