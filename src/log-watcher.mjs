@@ -50,6 +50,14 @@ export class LogTail {
           continue;
         }
         const data = entry.data || {};
+        if (
+          typeof data.contextTokenCount === "number" &&
+          Number.isFinite(data.contextTokenCount) &&
+          data.contextTokenCount > 0 &&
+          /Start agent/i.test(entry.msg || "")
+        ) {
+          signals.push({ type: "contextTokens", tokens: Math.round(data.contextTokenCount) });
+        }
         if (data.shouldEndTurn === true && /End agent/i.test(entry.msg || "")) {
           signals.push({ type: "endTurn" });
         } else if (

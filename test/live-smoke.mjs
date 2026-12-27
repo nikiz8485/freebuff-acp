@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Live smoke test: drives the real `freebuff` CLI through freebuff-acp.
-// Usage: node test/live-smoke.mjs <project-dir> ["prompt"]
+// Usage: node test/live-smoke.mjs <project-dir> ["prompt"] [reasoning-level]
 // This uses your Freebuff account, so it is not part of `npm test`.
 import { spawn } from "node:child_process";
 import path from "node:path";
@@ -10,6 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, "..", "src", "cli.mjs");
 const cwd = path.resolve(process.argv[2] || process.cwd());
 const promptText = process.argv[3] || "Reply with exactly: ACP_OK";
+const reasoningEffort = process.argv[4] || process.env.SMOKE_REASONING || null;
 
 const child = spawn(process.execPath, [bin], {
   stdio: ["pipe", "pipe", "inherit"],
@@ -22,6 +23,7 @@ let nextId = 1;
 const pending = new Map();
 let sessionId = null;
 let timedOut = false;
+let exitCode = 0;
 
 function rpc(method, params) {
   const id = nextId++;
@@ -69,27 +71,55 @@ try {
   const session = await rpc("session/new", { cwd, mcpServers: [] });
   sessionId = session.sessionId;
   console.log("session:", sessionId);
+  const reasoningOption = (session.configOptions || []).find((option) => option.category === "thought_level");
+  console.log("reasoning option:", JSON.stringify(reasoningOption));
+  if (reasoningEffort) {
+    const updated = await rpc("session/set_config_option", {
+      sessionId,
+      configId: "reasoning_effort",
+      value: reasoningEffort,
+    });
+    const current = (updated.configOptions || []).find((option) => option.id === "reasoning_effort");
+    console.log("reasoning selected:", current && current.currentValue);
+  }
   const result = await rpc("session/prompt", { sessionId, prompt: [{ type: "text", text: promptText }] });
   console.log("\nstopReason:", result.stopReason);
+  console.log("usage:", JSON.stringify(result.usage || null));
   if (!seenText.trim()) {
     console.error("No assistant text was received");
-    process.exit(1);
-  }
-  if (!seenText.includes("ACP_OK") && promptText.includes("ACP_OK")) {
+    exitCode = 1;
+  } else if (!seenText.includes("ACP_OK") && promptText.includes("ACP_OK")) {
     console.error("Reply did not contain ACP_OK");
-    process.exit(1);
+    exitCode = 1;
+  } else {
+    console.log("live smoke test passed");
   }
-  console.log("live smoke test passed");
-  process.exit(0);
 } catch (err) {
   if (!timedOut) console.error("live smoke test failed:", err.message);
-  process.exit(1);
+  exitCode = 1;
 } finally {
-  if (sessionId) {
-    try {
-      child.stdin.end();
-    } catch {
-      // Ignore.
-    }
+  clearTimeout(timer);
+  // Let freebuff-acp shut Freebuff down cleanly so it does not keep the
+  // single free-plan session slot after this script exits.
+  try {
+    child.stdin.end();
+  } catch {
+    // Ignore.
   }
+  await new Promise((resolve) => {
+    if (child.exitCode !== null) return resolve();
+    const killTimer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // Ignore.
+      }
+      resolve();
+    }, 8000);
+    child.once("exit", () => {
+      clearTimeout(killTimer);
+      resolve();
+    });
+  });
+  process.exit(exitCode);
 }

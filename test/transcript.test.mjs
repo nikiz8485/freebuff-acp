@@ -119,14 +119,22 @@ test("log tail finds end-of-turn and refusal errors", () => {
   const tail = new LogTail(file);
   tail.reset();
 
+  const startLine = JSON.stringify({
+    level: "DEBUG",
+    msg: "Start agent base step 7 (x)",
+    data: { contextTokenCount: 18095 },
+  });
+  fs.writeFileSync(file, startLine.slice(0, 10));
+  assert.deepEqual(tail.readNew().signals, []);
+  fs.appendFileSync(file, startLine.slice(10) + "\n");
+  assert.deepEqual(tail.readNew().signals, [{ type: "contextTokens", tokens: 18095 }]);
+
   const endLine = JSON.stringify({
     level: "DEBUG",
     msg: "End agent base step 7 (x)",
     data: { shouldEndTurn: true },
   });
-  fs.writeFileSync(file, endLine.slice(0, 10));
-  assert.deepEqual(tail.readNew().signals, []);
-  fs.appendFileSync(file, endLine.slice(10) + "\n");
+  fs.appendFileSync(file, endLine + "\n");
   assert.deepEqual(tail.readNew().signals, [{ type: "endTurn" }]);
 
   fs.appendFileSync(

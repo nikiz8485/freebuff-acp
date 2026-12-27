@@ -2,6 +2,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { FreebuffSession } from "./session.mjs";
+import {
+  DEFAULT_REASONING_EFFORT,
+  isReasoningEffort,
+  REASONING_CONFIG_ID,
+  reasoningConfigOptions,
+} from "./reasoning.mjs";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -77,20 +83,31 @@ export class AcpAgent {
           },
           log: (text) => this.log(`[${sessionId.slice(0, 8)}] ${text}`),
         });
-        try {
-          const info = await session.start();
-          const entry = { session, chatId: info && info.chatId };
-          this.sessions.set(sessionId, entry);
-          this.log(`session ${sessionId} started for ${cwd} (chat ${entry.chatId})`);
-          return { sessionId };
-        } catch (err) {
-          try {
-            session.close();
-          } catch {
-            // Ignore cleanup errors.
-          }
-          throw new RpcError(-32000, err.message);
+        // Do not launch Freebuff yet. Hosts such as T3 Code open a test
+        // session when they probe the provider; launching there would start a
+        // Freebuff session and use the user's hours before any prompt exists.
+        // The first session/prompt starts the Freebuff process instead.
+        this.sessions.set(sessionId, { session, reasoningEffort: null });
+        this.log(`session ${sessionId} created for ${cwd} (Freebuff starts on first prompt)`);
+        return { sessionId, configOptions: reasoningConfigOptions(DEFAULT_REASONING_EFFORT) };
+      }
+
+      case "session/set_config_option": {
+        const entry = this._session(params.sessionId);
+        if (params.configId !== REASONING_CONFIG_ID) {
+          throw new RpcError(-32602, `Unknown config option: ${params.configId}`);
         }
+        const value = params.value;
+        if (typeof value !== "string" || !isReasoningEffort(value)) {
+          const allowed = reasoningConfigOptions().at(0).options.map((choice) => choice.value).join(", ");
+          throw new RpcError(-32602, `Invalid reasoning level ${JSON.stringify(value)}. Expected one of: ${allowed}`);
+        }
+        entry.reasoningEffort = value;
+        if (typeof entry.session.setReasoningEffort === "function") {
+          entry.session.setReasoningEffort(value);
+        }
+        this.log(`session ${params.sessionId} reasoning level set to ${value}`);
+        return { configOptions: reasoningConfigOptions(value) };
       }
 
       case "session/prompt": {
@@ -106,8 +123,8 @@ export class AcpAgent {
         const text = parts.join("\n").trim();
         if (!text) throw new RpcError(-32602, "session/prompt needs at least one text part");
         try {
-          const { stopReason } = await entry.session.prompt(text);
-          return { stopReason };
+          const result = await entry.session.prompt(text);
+          return { stopReason: result.stopReason, ...(result.usage ? { usage: result.usage } : {}) };
         } catch (err) {
           throw new RpcError(-32000, err.message);
         }

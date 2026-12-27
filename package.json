@@ -13,7 +13,8 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "smoke": "node test/live-smoke.mjs"
+    "smoke": "node test/live-smoke.mjs",
+    "install:t3": "node scripts/install-t3.mjs"
   },
   "keywords": [
     "freebuff",
@@ -34,5 +35,8 @@
   "engines": {
     "node": ">=18"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "node-pty": "1.2.0-beta.14"
+  }
 }
